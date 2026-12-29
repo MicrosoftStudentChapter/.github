@@ -1,0 +1,49 @@
+name: Hello sign
+
+# A visitor opens an issue titled "Hello" and gets a dot on the profile sign.
+# Nothing the visitor types is ever run: the script only compares the title.
+on:
+  issues:
+    types: [opened, deleted]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: hello-sign
+
+jobs:
+  light:
+    if: github.event.issue.title == 'Hello'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Count hellos and redraw the sign
+        run: |
+          set -o pipefail
+          gh issue list --state all --limit 5000 --json author,title | python3 scripts/hello.py > count.txt
+
+      - name: Publish the sign
+        run: |
+          git diff --quiet -- profile/assets/hello.svg && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add profile/assets/hello.svg
+          git commit -m "Light a dot on the hello sign"
+          git push
+
+      # Closes every open hello, not just this one, so a run that GitHub
+      # skipped during a rush is caught up by the next.
+      - name: Thank visitors and close
+        run: |
+          count=$(cat count.txt)
+          gh issue list --state open --limit 100 --json number,title --jq '.[] | select(.title | ascii_downcase == "hello") | .number' |
+          while read -r number; do
+            gh issue close "$number" --comment "Hello! Your dot is on the sign at https://github.com/MicrosoftStudentChapter. Dots lit so far: $count. It can take a few minutes to show up. Come and say hi on Discord too: https://discord.gg/hbNeZtS62D"
+          done
